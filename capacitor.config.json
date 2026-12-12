@@ -1,0 +1,21 @@
+{
+  "appId": "com.tmhub.tmchat",
+  "appName": "TMChat",
+  "webDir": "www",
+  "backgroundColor": "#0f2250",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0f2250"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DEFAULT",
+      "hidden": false
+    }
+  }
+}

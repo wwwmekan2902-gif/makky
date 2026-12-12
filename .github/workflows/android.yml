@@ -1,0 +1,79 @@
+name: Build TMChat Android
+
+# Run it by hand: Actions → "Build TMChat Android" → Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Version shown to users (e.g. 1.0.0)"
+        default: "1.0.0"
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # optional signing secrets (see README_TK.md). Without them you still get a test APK.
+      KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ github.event.inputs.version_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          npm install --no-audit --no-fund
+          python -m pip install --quiet pillow
+
+      - name: Create the Android project (Capacitor)
+        run: |
+          npx cap add android
+          python scripts/patch_android.py
+          npx cap sync android
+
+      - name: Build (test APK + release AAB)
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug bundleRelease
+
+      - name: Sign the AAB with the upload key
+        if: ${{ env.KS_B64 != '' }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          jarsigner -keystore "$RUNNER_TEMP/upload.jks" -storepass "$KS_PASS" -keypass "${KEY_PASS:-$KS_PASS}" \
+            -sigalg SHA256withRSA -digestalg SHA-256 \
+            android/app/build/outputs/bundle/release/app-release.aab "$KEY_ALIAS"
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | tail -n 2
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Collect files
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/TMChat-test.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab out/TMChat-release.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TMChat-${{ github.event.inputs.version_name }}-build${{ github.run_number }}
+          path: out/
+          retention-days: 30
